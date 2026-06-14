@@ -1,0 +1,1909 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>BLOCKWORLD — Online Multiplayer</title>
+<style>
+:root {
+  --red:  #ff4444;
+  --blue: #4488ff;
+  --gold: #ffd700;
+  --ui-bg: rgba(10,10,20,0.85);
+  --ui-border: rgba(255,255,255,0.12);
+  --ui-text: #e8eaf0;
+  --accent: #4fc3f7;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:#0d1117; overflow:hidden; font-family:'Segoe UI',system-ui,sans-serif; color:var(--ui-text); }
+canvas { display:block; }
+/* Game canvas sits behind all UI */
+#game-canvas { position:fixed; inset:0; z-index:0; }
+
+/* ── LOBBY / MODE SELECT ─────────────────────────────── */
+#lobby {
+  position:fixed; inset:0; z-index:100;
+  background:linear-gradient(135deg,#0d1117 0%,#1a1f3a 50%,#0d1117 100%);
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:0;
+}
+#lobby-inner { width:min(560px,95vw); }
+
+#logo {
+  text-align:center; margin-bottom:28px;
+}
+#logo h1 {
+  font-size:clamp(36px,8vw,72px); font-weight:900; letter-spacing:8px;
+  background:linear-gradient(135deg,#4fc3f7,#ffffff,#4fc3f7);
+  -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+  filter:drop-shadow(0 0 30px rgba(79,195,247,0.5));
+  animation:logoPulse 3s infinite;
+}
+@keyframes logoPulse {
+  0%,100%{filter:drop-shadow(0 0 20px rgba(79,195,247,0.4))}
+  50%{filter:drop-shadow(0 0 50px rgba(79,195,247,0.9))}
+}
+#logo p { color:rgba(255,255,255,0.45); letter-spacing:3px; font-size:12px; margin-top:6px; }
+
+.lobby-section { margin-bottom:20px; }
+.lobby-label { font-size:11px; letter-spacing:2px; color:rgba(255,255,255,0.4); margin-bottom:8px; text-transform:uppercase; }
+
+#name-input {
+  width:100%; padding:12px 16px; font-size:16px;
+  background:rgba(255,255,255,0.06); border:1px solid var(--ui-border);
+  border-radius:10px; color:#fff; outline:none; letter-spacing:1px;
+  transition:border-color 0.2s;
+}
+#name-input:focus { border-color:var(--accent); }
+
+/* Mode grid */
+#mode-grid {
+  display:grid; grid-template-columns:repeat(4,1fr); gap:8px;
+}
+.mode-btn {
+  padding:10px 4px; font-size:13px; font-weight:700; letter-spacing:1px;
+  background:rgba(255,255,255,0.05); border:1px solid var(--ui-border);
+  border-radius:8px; cursor:pointer; color:#fff; text-align:center;
+  transition:all 0.15s;
+}
+.mode-btn:hover { background:rgba(79,195,247,0.15); border-color:var(--accent); }
+.mode-btn.selected { background:rgba(79,195,247,0.25); border-color:var(--accent); color:var(--accent); box-shadow:0 0 20px rgba(79,195,247,0.3); }
+
+/* Team preview */
+#team-preview {
+  display:flex; gap:12px; margin-top:8px;
+}
+.team-side {
+  flex:1; padding:10px 14px; border-radius:8px; font-size:12px; font-weight:700;
+  letter-spacing:1px;
+}
+.team-side.red  { background:rgba(255,68,68,0.12); border:1px solid rgba(255,68,68,0.3); color:var(--red); }
+.team-side.blue { background:rgba(68,136,255,0.12); border:1px solid rgba(68,136,255,0.3); color:var(--blue); }
+.team-side .slot { font-size:10px; color:rgba(255,255,255,0.4); font-weight:400; }
+
+#play-btn {
+  width:100%; padding:16px; font-size:18px; font-weight:800; letter-spacing:4px;
+  border:none; border-radius:12px; cursor:pointer; text-transform:uppercase;
+  background:linear-gradient(135deg,#4fc3f7,#0288d1);
+  color:#fff; box-shadow:0 4px 30px rgba(79,195,247,0.4);
+  transition:transform 0.15s,box-shadow 0.15s; margin-top:4px;
+}
+#play-btn:hover { transform:translateY(-2px); box-shadow:0 8px 40px rgba(79,195,247,0.6); }
+#play-btn:active { transform:translateY(0); }
+#play-btn:disabled { opacity:0.5; cursor:not-allowed; transform:none; }
+
+#server-status {
+  text-align:center; font-size:11px; letter-spacing:1px; margin-top:12px;
+  color:rgba(255,255,255,0.3);
+}
+#server-status span { color:#69f0ae; }
+
+/* ── WAITING ROOM / AUTOFILL BAR ─────────────────────── */
+#waiting-room {
+  display:none; margin-top:16px;
+  background:rgba(255,255,255,0.04); border:1px solid var(--ui-border);
+  border-radius:12px; padding:16px 18px;
+}
+#waiting-room .wr-title {
+  font-size:11px; letter-spacing:2px; color:rgba(255,255,255,0.4); margin-bottom:10px;
+}
+#waiting-room .wr-slots {
+  display:flex; gap:6px; margin-bottom:12px; flex-wrap:wrap;
+}
+.wr-slot {
+  flex:1; min-width:28px; height:28px; border-radius:6px;
+  border:1px solid rgba(255,255,255,0.15);
+  display:flex; align-items:center; justify-content:center;
+  font-size:10px; font-weight:700;
+}
+.wr-slot.filled-human { background:rgba(79,195,247,0.25); border-color:var(--accent); color:var(--accent); }
+.wr-slot.filled-bot   { background:rgba(255,171,64,0.2);  border-color:#ffab40; color:#ffab40; }
+.wr-slot.empty        { background:rgba(255,255,255,0.04); color:rgba(255,255,255,0.2); }
+
+#autofill-bar-wrap { margin-bottom:6px; }
+#autofill-label {
+  display:flex; justify-content:space-between;
+  font-size:10px; color:rgba(255,255,255,0.4); margin-bottom:4px;
+}
+#autofill-label span { color:#ffab40; font-weight:700; }
+#autofill-track {
+  height:4px; background:rgba(255,255,255,0.08); border-radius:4px; overflow:hidden;
+}
+#autofill-fill {
+  height:100%; width:100%;
+  background:linear-gradient(90deg,#ffab40,#ff6d00);
+  border-radius:4px; transition:width 0.9s linear;
+}
+#autofill-note {
+  font-size:10px; color:rgba(255,255,255,0.3); text-align:center; margin-top:6px;
+}
+
+/* ── COUNTDOWN OVERLAY ──────────────────────────────── */
+#countdown-overlay {
+  position:fixed; inset:0; z-index:80; pointer-events:none;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  display:none;
+}
+#countdown-overlay .cd-num {
+  font-size:120px; font-weight:900; color:#fff;
+  text-shadow:0 0 60px var(--accent);
+  animation:cdPop 0.4s ease-out;
+}
+@keyframes cdPop { from{transform:scale(1.5);opacity:0} to{transform:scale(1);opacity:1} }
+#countdown-overlay .cd-mode { font-size:20px; letter-spacing:4px; color:var(--accent); margin-bottom:20px; }
+
+/* ── GAME HUD ────────────────────────────────────────── */
+#hud { position:fixed; inset:0; pointer-events:none; z-index:10; }
+
+/* Top bar */
+#topbar {
+  display:flex; justify-content:space-between; align-items:stretch;
+  background:linear-gradient(180deg,rgba(0,0,0,0.75) 0%,transparent 100%);
+  padding:10px 16px 20px;
+}
+#game-logo { font-size:16px; font-weight:900; letter-spacing:4px; color:#fff; align-self:center; }
+
+/* Score panel */
+#score-panel {
+  display:flex; align-items:center; gap:16px;
+}
+.team-score {
+  display:flex; flex-direction:column; align-items:center;
+  background:var(--ui-bg); border:1px solid var(--ui-border);
+  border-radius:10px; padding:6px 20px; min-width:80px;
+}
+.team-score .label { font-size:10px; letter-spacing:2px; font-weight:700; }
+.team-score .num { font-size:26px; font-weight:900; }
+.team-score.red .label,.team-score.red .num { color:var(--red); }
+.team-score.blue .label,.team-score.blue .num { color:var(--blue); }
+#vs-sep { font-size:18px; font-weight:900; color:rgba(255,255,255,0.3); }
+
+#timer-box {
+  background:var(--ui-bg); border:1px solid var(--ui-border);
+  border-radius:10px; padding:6px 16px; text-align:center;
+}
+#timer-box .t-label { font-size:9px; letter-spacing:2px; color:rgba(255,255,255,0.4); }
+#timer-box .t-num { font-size:22px; font-weight:900; color:var(--gold); font-variant-numeric:tabular-nums; }
+
+#my-team-badge {
+  background:var(--ui-bg); border:1px solid var(--ui-border);
+  border-radius:10px; padding:6px 14px; align-self:center;
+  font-size:11px; font-weight:700; letter-spacing:2px;
+}
+
+/* Crosshair */
+#crosshair {
+  position:fixed; top:50%; left:50%; transform:translate(-50%,-50%);
+  pointer-events:none; z-index:11; color:rgba(255,255,255,0.9);
+  font-size:0; width:18px; height:18px;
+}
+#crosshair::before, #crosshair::after {
+  content:''; position:absolute; background:rgba(255,255,255,0.85);
+}
+#crosshair::before { width:2px; height:18px; left:8px; top:0; }
+#crosshair::after  { width:18px; height:2px; left:0; top:8px; }
+
+/* Health */
+#health-wrap {
+  position:fixed; bottom:72px; left:50%; transform:translateX(-50%);
+  width:240px; text-align:center;
+}
+#health-label-txt { font-size:10px; letter-spacing:2px; color:rgba(255,255,255,0.5); margin-bottom:4px; }
+#health-bg { background:rgba(0,0,0,0.5); border:1px solid var(--ui-border); border-radius:20px; height:12px; overflow:hidden; }
+#health-fill { height:100%; width:100%; background:linear-gradient(90deg,#43e97b,#38f9d7); border-radius:20px; transition:width 0.15s,background 0.3s; }
+
+/* Ammo */
+#ammo-hud {
+  position:fixed; bottom:72px; right:20px;
+  background:var(--ui-bg); border:1px solid var(--ui-border);
+  border-radius:10px; padding:8px 16px; font-size:13px; font-weight:700;
+}
+#ammo-hud span { color:#ff8a65; font-size:18px; }
+
+/* Controls hint */
+#controls-hint {
+  position:fixed; bottom:10px; left:50%; transform:translateX(-50%);
+  font-size:10px; letter-spacing:1px; color:rgba(255,255,255,0.3); text-align:center;
+}
+
+/* Minimap */
+#minimap {
+  position:fixed; top:76px; right:16px;
+  width:110px; height:110px;
+  background:var(--ui-bg); border:1px solid var(--ui-border); border-radius:10px; overflow:hidden;
+}
+#minimap canvas { width:100%; height:100%; }
+#minimap-label { position:absolute; bottom:3px; left:50%; transform:translateX(-50%); font-size:8px; letter-spacing:1px; color:rgba(255,255,255,0.3); }
+
+/* Scoreboard (Tab) */
+#scoreboard {
+  position:fixed; top:50%; left:50%; transform:translate(-50%,-50%);
+  background:rgba(5,5,15,0.95); border:1px solid var(--ui-border); border-radius:16px;
+  padding:24px 28px; min-width:420px; z-index:50; display:none;
+}
+#scoreboard h2 { text-align:center; letter-spacing:4px; font-size:14px; color:var(--accent); margin-bottom:18px; }
+.sb-team-section { margin-bottom:16px; }
+.sb-team-header { font-size:10px; letter-spacing:2px; font-weight:700; padding:4px 0; border-bottom:1px solid var(--ui-border); margin-bottom:8px; }
+.sb-team-header.red { color:var(--red); }
+.sb-team-header.blue { color:var(--blue); }
+.sb-row { display:flex; justify-content:space-between; align-items:center; padding:4px 0; font-size:13px; }
+.sb-row .sb-name { flex:1; }
+.sb-row .sb-bot { font-size:9px; color:rgba(255,255,255,0.3); background:rgba(255,255,255,0.08); border-radius:4px; padding:1px 5px; margin-left:6px; }
+.sb-row .sb-stat { width:50px; text-align:center; color:rgba(255,255,255,0.5); font-size:12px; }
+.sb-row .sb-stat.gold { color:var(--gold); }
+
+/* Kill feed */
+#kill-feed {
+  position:fixed; top:76px; left:16px;
+  display:flex; flex-direction:column; gap:4px; z-index:10; pointer-events:none;
+  max-width:240px;
+}
+.kf-msg {
+  background:var(--ui-bg); border-left:3px solid var(--red);
+  font-size:11px; padding:4px 10px; border-radius:0 6px 6px 0;
+  animation:kfFade 4s forwards;
+}
+.kf-msg.blue-kill { border-left-color:var(--blue); }
+@keyframes kfFade { 0%{opacity:1} 70%{opacity:1} 100%{opacity:0} }
+
+/* Respawn screen */
+#respawn-screen {
+  position:fixed; inset:0; z-index:60; display:none;
+  background:rgba(0,0,0,0.75); flex-direction:column; align-items:center; justify-content:center;
+}
+#respawn-screen h2 { font-size:48px; font-weight:900; color:var(--red); margin-bottom:8px; }
+#respawn-screen p  { color:rgba(255,255,255,0.6); letter-spacing:2px; }
+#respawn-timer     { font-size:64px; font-weight:900; color:var(--gold); margin-top:12px; }
+
+/* Game over */
+#gameover {
+  position:fixed; inset:0; z-index:70; display:none;
+  background:rgba(0,0,0,0.88); flex-direction:column; align-items:center; justify-content:center; gap:16px;
+}
+#gameover h1 { font-size:clamp(36px,8vw,80px); font-weight:900; letter-spacing:8px; }
+#gameover .go-scores { display:flex; gap:40px; }
+.go-team-score { text-align:center; }
+.go-team-score .gt-num { font-size:56px; font-weight:900; }
+.go-team-score.red .gt-label, .go-team-score.red .gt-num { color:var(--red); }
+.go-team-score.blue .gt-label, .go-team-score.blue .gt-num { color:var(--blue); }
+#gameover button { padding:14px 48px; font-size:16px; font-weight:800; letter-spacing:3px; border:none; border-radius:10px; cursor:pointer; background:linear-gradient(135deg,#4fc3f7,#0288d1); color:#fff; margin-top:8px; }
+
+/* Message flash */
+#flash {
+  position:fixed; top:50%; left:50%; transform:translate(-50%,-50%);
+  font-size:32px; font-weight:900; letter-spacing:4px; color:#fff;
+  text-shadow:0 0 30px var(--accent); pointer-events:none; z-index:20;
+  opacity:0; transition:opacity 0.25s; text-align:center;
+}
+
+/* Block color picker */
+#block-picker {
+  position:fixed; bottom:72px; left:20px;
+  background:var(--ui-bg); border:1px solid var(--ui-border);
+  border-radius:10px; padding:8px; display:flex; flex-direction:column; gap:4px;
+  z-index:10;
+}
+#block-picker .bp-label { font-size:9px; letter-spacing:1px; color:rgba(255,255,255,0.3); text-align:center; margin-bottom:2px; }
+#block-picker .bp-swatches { display:flex; gap:5px; }
+.bp-swatch {
+  width:22px; height:22px; border-radius:4px; cursor:pointer;
+  border:2px solid transparent; transition:border-color 0.15s;
+}
+.bp-swatch.active { border-color:#fff; box-shadow:0 0 8px rgba(255,255,255,0.5); }
+
+/* Offline badge */
+#offline-badge {
+  position:fixed; bottom:46px; left:50%; transform:translateX(-50%);
+  background:rgba(255,100,0,0.25); border:1px solid rgba(255,100,0,0.4);
+  color:rgba(255,200,100,0.9); font-size:10px; letter-spacing:1px;
+  padding:3px 12px; border-radius:20px; z-index:10;
+  display:none;
+}
+
+/* Spawn zone ring effect */
+.spawn-ring { animation:ringPulse 2s infinite; }
+@keyframes ringPulse { 0%,100%{opacity:0.3} 50%{opacity:0.7} }
+
+/* ── AGE VERIFICATION ─────────────────────────────────── */
+#age-gate {
+  position:fixed; inset:0; z-index:200;
+  background:linear-gradient(135deg,#0d1117 0%,#1a1f3a 50%,#0d1117 100%);
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  padding:20px;
+}
+#age-gate-inner { width:min(480px,95vw); display:flex; flex-direction:column; gap:0; }
+
+#age-gate h1 {
+  font-size:clamp(28px,6vw,48px); font-weight:900; letter-spacing:6px; text-align:center;
+  color:#fff; margin-bottom:6px;
+}
+#age-gate .ag-sub {
+  text-align:center; color:rgba(255,255,255,0.4); font-size:12px; letter-spacing:2px; margin-bottom:28px;
+}
+
+/* Step cards */
+.ag-card {
+  background:rgba(255,255,255,0.04); border:1px solid var(--ui-border);
+  border-radius:16px; padding:24px; display:none; flex-direction:column; gap:16px;
+}
+.ag-card.active { display:flex; }
+
+.ag-card-title { font-size:13px; font-weight:700; letter-spacing:2px; color:var(--accent); }
+.ag-card-desc  { font-size:13px; color:rgba(255,255,255,0.5); line-height:1.6; }
+
+/* DOB fallback step */
+#dob-input-wrap { display:flex; flex-direction:column; gap:10px; }
+#dob-input {
+  width:100%; padding:12px 16px; font-size:18px;
+  background:rgba(255,255,255,0.06); border:1px solid var(--ui-border);
+  border-radius:10px; color:#fff; outline:none;
+  transition:border-color 0.2s; text-align:center;
+}
+#dob-input:focus { border-color:var(--accent); }
+#dob-submit {
+  width:100%; padding:13px; font-size:14px; font-weight:800; letter-spacing:3px;
+  border:none; border-radius:10px; cursor:pointer;
+  background:linear-gradient(135deg,#4fc3f7,#0288d1); color:#fff;
+}
+#dob-submit:disabled { opacity:0.4; cursor:not-allowed; }
+#dob-error { font-size:12px; color:#ff6b6b; text-align:center; min-height:16px; }
+
+/* Blocked screen */
+#age-blocked {
+  display:none; flex-direction:column; align-items:center; gap:12px; text-align:center;
+}
+#age-blocked .ab-icon { font-size:56px; }
+#age-blocked h2 { font-size:22px; font-weight:900; color:#ff6b6b; letter-spacing:3px; }
+#age-blocked p  { color:rgba(255,255,255,0.4); font-size:13px; line-height:1.7; max-width:320px; }
+
+/* Privacy notice */
+.ag-privacy {
+  font-size:10px; color:rgba(255,255,255,0.25); text-align:center; margin-top:14px;
+  line-height:1.6;
+}
+.ag-privacy strong { color:rgba(255,255,255,0.45); }
+
+</style>
+</head>
+<body>
+
+<!-- ═══ AGE VERIFICATION ════════════════════════════════════════════════════ -->
+<div id="age-gate">
+<div id="age-gate-inner">
+
+  <h1>⬛ BLOCKWORLD</h1>
+  <p class="ag-sub">AGE VERIFICATION REQUIRED</p>
+
+  <!-- DOB age check -->
+  <div class="ag-card active" id="step-dob">
+    <div class="ag-card-title">📅 DATE OF BIRTH</div>
+    <div class="ag-card-desc">You must be <strong style="color:#fff">6 years or older</strong> to play BLOCKWORLD. Please enter your date of birth to continue.</div>
+    <div id="dob-input-wrap">
+      <input type="date" id="dob-input" max="">
+      <div id="dob-error"></div>
+      <button id="dob-submit" disabled>VERIFY AGE</button>
+    </div>
+  </div>
+
+  <!-- BLOCKED -->
+  <div id="age-blocked">
+    <div class="ab-icon">🚫</div>
+    <h2>ACCESS DENIED</h2>
+    <p>You must be <strong>6 years or older</strong> to play BLOCKWORLD. Please come back when you're older!</p>
+  </div>
+
+</div>
+</div>
+
+<!-- ═══ LOBBY ═══════════════════════════════════════════════════════════════ -->
+<div id="lobby" style="display:none">
+<div id="lobby-inner">
+  <div id="logo">
+    <h1>⬛ BLOCKWORLD</h1>
+    <p>ONLINE TEAM SHOOTER</p>
+  </div>
+
+  <div class="lobby-section">
+    <div class="lobby-label">Your Name</div>
+    <input id="name-input" type="text" placeholder="Enter your name…" maxlength="18" value="">
+  </div>
+
+  <div class="lobby-section">
+    <div class="lobby-label">Game Mode</div>
+    <div id="mode-grid">
+      <div class="mode-btn" data-mode="1v1">1v1</div>
+      <div class="mode-btn" data-mode="2v2">2v2</div>
+      <div class="mode-btn" data-mode="3v3">3v3</div>
+      <div class="mode-btn" data-mode="4v4">4v4</div>
+      <div class="mode-btn" data-mode="5v5">5v5</div>
+      <div class="mode-btn" data-mode="6v6">6v6</div>
+      <div class="mode-btn" data-mode="7v7">7v7</div>
+      <div class="mode-btn" data-mode="pve">🤖 BOTS</div>
+    </div>
+  </div>
+
+  <div class="lobby-section">
+    <div class="lobby-label">Teams</div>
+    <div id="team-preview">
+      <div class="team-side red"><div>🔴 RED TEAM</div><div class="slot" id="red-slots">0 / ?</div></div>
+      <div class="team-side blue"><div>🔵 BLUE TEAM</div><div class="slot" id="blue-slots">0 / ?</div></div>
+    </div>
+  </div>
+
+  <button id="play-btn">▶ FIND MATCH</button>
+
+  <!-- Waiting room — shown after joining, before game starts -->
+  <div id="waiting-room">
+    <div class="wr-title">WAITING FOR PLAYERS</div>
+    <div class="wr-slots" id="wr-slots"></div>
+    <div id="autofill-bar-wrap">
+      <div id="autofill-label">
+        <span>Bots fill in</span><span id="autofill-sec">20s</span>
+      </div>
+      <div id="autofill-track"><div id="autofill-fill"></div></div>
+    </div>
+    <div id="autofill-note">Bots will fill empty slots automatically</div>
+  </div>
+
+  <div id="server-status">Server: <span id="sv-state">connecting…</span></div>
+</div>
+</div>
+
+<!-- ═══ COUNTDOWN ═══════════════════════════════════════════════════════════ -->
+<div id="countdown-overlay">
+  <div class="cd-mode" id="cd-mode-txt"></div>
+  <div class="cd-num" id="cd-num">5</div>
+</div>
+
+<!-- ═══ HUD ══════════════════════════════════════════════════════════════════ -->
+<div id="hud" style="display:none">
+  <div id="topbar">
+    <div id="game-logo">⬛ BLOCKWORLD</div>
+    <div id="score-panel">
+      <div class="team-score red"><div class="label">🔴 RED</div><div class="num" id="red-score">0</div></div>
+      <div id="vs-sep">FIRST TO 50</div>
+      <div class="team-score blue"><div class="label">🔵 BLUE</div><div class="num" id="blue-score">0</div></div>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center">
+      <div id="timer-box"><div class="t-label">⏱ STOPWATCH</div><div class="t-num" id="timer-txt">0:00</div></div>
+      <div id="my-team-badge" id="team-badge">TEAM —</div>
+    </div>
+  </div>
+</div>
+
+<div id="kill-feed"></div>
+<div id="minimap"><canvas id="mm-canvas" width="110" height="110"></canvas><div id="minimap-label">MAP</div></div>
+<div id="crosshair"></div>
+<div id="health-wrap">
+  <div id="health-label-txt">HEALTH</div>
+  <div id="health-bg"><div id="health-fill"></div></div>
+</div>
+<div id="ammo-hud">AMMO <span>∞</span></div>
+<div id="block-picker">
+  <div class="bp-label">BLOCK [E]</div>
+  <div class="bp-swatches" id="bp-swatches"></div>
+</div>
+<div id="controls-hint">WASD MOVE · MOUSE LOOK · CLICK SHOOT · SPACE JUMP · E PLACE BLOCK · Q CYCLE COLOR · TAB SCOREBOARD · ESC UNLOCK</div>
+<div id="offline-badge">⚠ OFFLINE MODE — BOTS ONLY</div>
+
+<!-- ═══ OVERLAYS ══════════════════════════════════════════════════════════════ -->
+<div id="scoreboard">
+  <h2>📊 SCOREBOARD</h2>
+  <div id="sb-content"></div>
+</div>
+
+<div id="respawn-screen">
+  <h2>💀 YOU DIED</h2>
+  <p>RESPAWNING IN</p>
+  <div id="respawn-timer">5</div>
+</div>
+
+<div id="gameover">
+  <h1 id="go-title">GAME OVER</h1>
+  <div class="go-scores">
+    <div class="go-team-score red"><div class="gt-label">🔴 RED</div><div class="gt-num" id="go-red">0</div></div>
+    <div class="go-team-score blue"><div class="gt-label">🔵 BLUE</div><div class="gt-num" id="go-blue">0</div></div>
+  </div>
+  <button onclick="location.reload()">PLAY AGAIN</button>
+</div>
+
+<div id="flash"></div>
+
+<!-- ═══ THREE.JS ════════════════════════════════════════════════════════════ -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+'use strict';
+
+// ══════════════════════════════════════════════════════════════════════════════
+// AGE VERIFICATION — date of birth only (must be 6+)
+// ══════════════════════════════════════════════════════════════════════════════
+
+const MIN_AGE = 6;
+let ageVerified = false;
+
+const agGate     = document.getElementById('age-gate');
+const stepDob    = document.getElementById('step-dob');
+const ageBlocked = document.getElementById('age-blocked');
+const dobInput   = document.getElementById('dob-input');
+const dobSubmit  = document.getElementById('dob-submit');
+const dobError   = document.getElementById('dob-error');
+
+// Max selectable date = today
+dobInput.max = new Date().toISOString().split('T')[0];
+
+// Pass age check -> hide gate, show lobby, start engine
+function passAgeCheck() {
+  ageVerified = true;
+  agGate.style.display = 'none';
+  document.getElementById('lobby').style.display = 'flex';
+  initGame();
+}
+
+// Fail age check -> show block screen
+function failAgeCheck() {
+  stepDob.classList.remove('active');
+  ageBlocked.style.display = 'flex';
+}
+
+// Live validation
+dobInput.addEventListener('input', () => {
+  dobSubmit.disabled = !dobInput.value;
+  dobError.textContent = '';
+});
+
+dobSubmit.addEventListener('click', () => {
+  const dob = new Date(dobInput.value);
+  if (isNaN(dob.getTime())) { dobError.textContent = 'Please enter a valid date.'; return; }
+
+  const today = new Date();
+  let age = today.getFullYear() - dob.getFullYear();
+  const m = today.getMonth() - dob.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) age--;
+
+  if (dob > today) { dobError.textContent = 'Date of birth cannot be in the future.'; return; }
+  if (age > 120)   { dobError.textContent = 'Please enter a valid date of birth.'; return; }
+
+  if (age >= MIN_AGE) {
+    passAgeCheck();
+  } else {
+    dobError.textContent = `You must be at least ${MIN_AGE} years old to play.`;
+    setTimeout(failAgeCheck, 1500);
+  }
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// GAME CODE BELOW
+// ══════════════════════════════════════════════════════════════════════════════
+let ws = null;
+let myId = null, myTeam = null, myMode = '5v5';
+let playerName = 'Player';
+let gameActive = false;
+let offlineMode = false;
+
+// Remote entities
+const remotePlayers = new Map();  // id → { mesh, nameTag, hp, team, alive }
+const remoteBots     = new Map();
+const remoteGems     = new Map();
+const remoteBullets  = new Map();
+
+// Local state
+let myHp = 100, myScore = 0, myKills = 0;
+let gameScores = { red: 0, blue: 0 };
+let isDead = false;
+let respawnCountdown = 5;
+
+// ── Scene ─────────────────────────────────────────────────────────────────────
+const scene    = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb);
+scene.fog = new THREE.Fog(0x87ceeb, 50, 140);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.domElement.id = 'game-canvas';
+document.body.appendChild(renderer.domElement);
+
+const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 200);
+camera.position.set(0, 2, 0);
+
+// Lighting
+const sun = new THREE.DirectionalLight(0xffffff, 1.3);
+sun.position.set(40, 80, 30);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left:-80, right:80, top:80, bottom:-80, near:0.1, far:300 });
+scene.add(sun, new THREE.AmbientLight(0xc5d8ff, 0.7));
+
+// ── Material helpers ──────────────────────────────────────────────────────────
+const mat = (hex, emissive=0) => new THREE.MeshLambertMaterial({ color: hex, emissive: emissive ? hex : 0, emissiveIntensity: emissive });
+
+// ── World ─────────────────────────────────────────────────────────────────────
+function buildWorld() {
+  // Ground
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), mat(0x4a7c30));
+  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+  scene.add(ground);
+
+  // Checkerboard accent tiles
+  for (let x = -50; x <= 50; x += 10) {
+    for (let z = -50; z <= 50; z += 10) {
+      if ((Math.floor(x/10) + Math.floor(z/10)) % 2 === 0) {
+        const t = new THREE.Mesh(new THREE.PlaneGeometry(10,10), mat(0x417028));
+        t.rotation.x = -Math.PI/2; t.position.set(x, 0.02, z);
+        scene.add(t);
+      }
+    }
+  }
+
+  // ── SPAWN AREA — Centre Lobby ─────────────────────────────────────────────
+  buildSpawnArea();
+
+  // Red base (left, -X)
+  buildBase(-35, 0, 0xff2222, 'RED BASE');
+  // Blue base (right, +X)
+  buildBase(35, 0, 0x2255ff, 'BLUE BASE');
+
+  // Mid-map structures
+  buildMidArena();
+
+  // Trees & deco
+  for (let i = 0; i < 40; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const r = 45 + Math.random() * 30;
+    buildTree(Math.cos(angle)*r, Math.sin(angle)*r);
+  }
+}
+
+function buildSpawnArea() {
+  // Central platform — octagon-ish with blocks
+  const platform = new THREE.Mesh(new THREE.CylinderGeometry(12, 12, 0.6, 8), mat(0xd4c5a9));
+  platform.position.set(0, 0.3, 0); platform.receiveShadow = true;
+  scene.add(platform);
+
+  // Fountain in centre
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(2, 2.4, 1.2, 8), mat(0x8b9dc3));
+  base.position.set(0, 0.9, 0); base.castShadow = true;
+  scene.add(base);
+  const pool = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 0.3, 16), mat(0x4488cc));
+  pool.position.set(0, 0.5, 0); scene.add(pool);
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(0.35, 2.5, 6), mat(0xa0b4d0));
+  spire.position.set(0, 2.35, 0); spire.castShadow = true;
+  scene.add(spire);
+
+  // Pillars around spawn
+  for (let i = 0; i < 8; i++) {
+    const angle = (i / 8) * Math.PI * 2;
+    const px = Math.cos(angle) * 9;
+    const pz = Math.sin(angle) * 9;
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.7, 4.5, 0.7), mat(0xb0a090));
+    pillar.position.set(px, 2.55, pz); pillar.castShadow = true;
+    scene.add(pillar);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.5, 1.1), mat(0xc8b89a));
+    cap.position.set(px, 5.05, pz);
+    scene.add(cap);
+    // Torches
+    const torch = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.6, 0.2), mat(0x4a3020));
+    torch.position.set(px, 5.5, pz);
+    scene.add(torch);
+    const flame = new THREE.Mesh(new THREE.SphereGeometry(0.2, 6, 6), mat(0xff6600, 0.6));
+    flame.position.set(px, 5.9, pz); flame.name = `torch_${i}`;
+    scene.add(flame);
+  }
+
+  // Spawn zone indicator rings
+  const ringGeo = new THREE.TorusGeometry(11.5, 0.18, 6, 40);
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd700, transparent: true, opacity: 0.5 });
+  const ring = new THREE.Mesh(ringGeo, ringMat);
+  ring.rotation.x = Math.PI / 2; ring.position.y = 0.65; ring.name = 'spawnRing';
+  scene.add(ring);
+
+  // Paths leading to bases
+  for (const xDir of [-1, 1]) {
+    const path = new THREE.Mesh(new THREE.BoxGeometry(22, 0.15, 6), mat(0xc0aa88));
+    path.position.set(xDir * 22, 0.08, 0);
+    scene.add(path);
+  }
+}
+
+function buildBase(cx, cy, color, name) {
+  // Flag pole area
+  const baseFloor = new THREE.Mesh(new THREE.BoxGeometry(18, 0.5, 18), new THREE.MeshLambertMaterial({ color: color, opacity: 0.25, transparent: true }));
+  baseFloor.position.set(cx, 0.25, cy); baseFloor.receiveShadow = true;
+  scene.add(baseFloor);
+
+  // Walls
+  const wallMat = mat(color === 0xff2222 ? 0xcc2222 : 0x2244cc);
+  [[cx, 2, cy + 9, 18, 4, 1],[cx, 2, cy - 9, 18, 4, 1],
+   [cx + 9, 2, cy, 1, 4, 18],[cx - 9, 2, cy, 1, 4, 18]].forEach(([x,y,z,w,h,d]) => {
+    const w3 = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), wallMat);
+    w3.position.set(x,y,z); w3.castShadow = w3.receiveShadow = true; scene.add(w3);
+  });
+  // Gate openings (remove by leaving wall short)
+  // Flag
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 7, 6), mat(0xcccccc));
+  pole.position.set(cx, 3.5, cy); pole.castShadow = true; scene.add(pole);
+  const flag = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.5, 0.1), mat(color));
+  flag.position.set(cx + 1.35, 6.2, cy); scene.add(flag);
+
+  // Cover blocks
+  for (let i = 0; i < 4; i++) {
+    const ang = (i/4)*Math.PI*2, r = 5;
+    const cov = new THREE.Mesh(new THREE.BoxGeometry(2,1.5,2), wallMat);
+    cov.position.set(cx + Math.cos(ang)*r, 0.75, cy + Math.sin(ang)*r);
+    cov.castShadow = cov.receiveShadow = true; scene.add(cov);
+  }
+}
+
+function buildMidArena() {
+  // Central raised platform
+  const mid = new THREE.Mesh(new THREE.BoxGeometry(14, 1, 14), mat(0xb8a87a));
+  mid.position.set(0, 2, 0); mid.castShadow = mid.receiveShadow = true;
+  scene.add(mid);
+
+  // Ramps to mid
+  [-1, 1].forEach(xSign => {
+    const ramp = new THREE.Mesh(new THREE.BoxGeometry(6, 0.3, 4), mat(0xa09068));
+    ramp.position.set(xSign * 10, 1.2, 0);
+    ramp.rotation.z = xSign * 0.26;
+    ramp.castShadow = ramp.receiveShadow = true;
+    scene.add(ramp);
+  });
+
+  // Side cover pillars on mid
+  [[-4,2,-4],[4,2,-4],[-4,2,4],[4,2,4]].forEach(([x,y,z]) => {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(1.2,3,1.2), mat(0x8a7a60));
+    p.position.set(x, y + 1.5, z); p.castShadow = true; scene.add(p);
+  });
+
+  // Flanking platforms
+  [[-18, 1, -18],[18, 1, -18],[-18, 1, 18],[18, 1, 18]].forEach(([x,y,z]) => {
+    const fp = new THREE.Mesh(new THREE.BoxGeometry(8, 2, 8), mat(0x9a8a6a));
+    fp.position.set(x, y, z); fp.castShadow = fp.receiveShadow = true; scene.add(fp);
+  });
+
+  // Walls and cover
+  const wallCols = [0x805040, 0x508050, 0x404080, 0x806030];
+  [[-20, 1.5, 0, 2, 3, 8],[20, 1.5, 0, 2, 3, 8],[0, 1.5, 20, 8, 3, 2],[0, 1.5, -20, 8, 3, 2]].forEach(([x,y,z,w,h,d], i) => {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat(wallCols[i]));
+    wall.position.set(x,y,z); wall.castShadow = wall.receiveShadow = true; scene.add(wall);
+  });
+}
+
+function buildTree(x, z) {
+  const trunk = new THREE.Mesh(new THREE.BoxGeometry(0.7, 3.5, 0.7), mat(0x6d4c41));
+  trunk.position.set(x, 1.75, z); trunk.castShadow = true; scene.add(trunk);
+  const leaves = new THREE.Mesh(new THREE.BoxGeometry(3, 3, 3), mat(0x2e7d32));
+  leaves.position.set(x, 4.5, z); leaves.castShadow = true; scene.add(leaves);
+}
+
+// ── Remote entity helpers ─────────────────────────────────────────────────────
+const TEAM_COL = { red: 0xff3333, blue: 0x3377ff };
+
+function makePlayerMesh(team) {
+  const g = new THREE.Group();
+  const col = TEAM_COL[team];
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.2, 0.5), mat(col));
+  torso.position.y = 1.8; torso.castShadow = true;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.75, 0.75), mat(0xffccbc));
+  head.position.y = 2.9; head.castShadow = true;
+  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.38, 1.0, 0.38), mat(0x37474f));
+  legL.position.set(-0.23, 0.5, 0);
+  const legR = legL.clone(); legR.position.x = 0.23;
+  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.0, 0.28), mat(col));
+  armL.position.set(-0.65, 1.8, 0);
+  const armR = armL.clone(); armR.position.x = 0.65;
+  g.add(torso, head, legL, legR, armL, armR);
+  return g;
+}
+
+function makeNameTag(name, team) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256; canvas.height = 48;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = team === 'red' ? 'rgba(255,50,50,0.8)' : 'rgba(50,100,255,0.8)';
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(4, 4, 248, 40, 8);
+  } else {
+    ctx.rect(4, 4, 248, 40); // fallback for browsers without roundRect
+  }
+  ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 22px Segoe UI, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText((name || '').slice(0,16), 128, 26);
+  const tex = new THREE.CanvasTexture(canvas);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+  sp.scale.set(2.5, 0.5, 1);
+  sp.position.y = 4.2;
+  return sp;
+}
+
+function spawnRemotePlayer(data) {
+  const mesh = makePlayerMesh(data.team);
+  mesh.position.set(data.x, data.y, data.z);
+  const tag = makeNameTag(data.name, data.team);
+  mesh.add(tag);
+  scene.add(mesh);
+
+  // Health bar above head
+  const hbBg = new THREE.Mesh(new THREE.PlaneGeometry(1,0.1), new THREE.MeshBasicMaterial({ color: 0x333333, side: THREE.DoubleSide }));
+  hbBg.position.y = 3.8;
+  const hbFill = new THREE.Mesh(new THREE.PlaneGeometry(1,0.1), new THREE.MeshBasicMaterial({ color: 0x44ff88, side: THREE.DoubleSide }));
+  hbFill.position.y = 3.8;
+  hbFill.position.z = 0.01;
+  mesh.add(hbBg, hbFill);
+
+  const entry = { mesh, hbFill, hp: data.hp || 100, maxHp: 100, team: data.team, alive: data.alive !== false };
+  remotePlayers.set(data.id, entry);
+  return entry;
+}
+
+function removeRemotePlayer(id) {
+  const e = remotePlayers.get(id) || remoteBots.get(id);
+  if (e) { scene.remove(e.mesh); remotePlayers.delete(id); remoteBots.delete(id); }
+}
+
+// Gems
+const gemGeo = new THREE.OctahedronGeometry(0.4);
+const gemCols = [0xffeb3b, 0x4fc3f7, 0xe040fb, 0xff8a65];
+function spawnGem(data) {
+  if (!data.active) return;
+  const g = new THREE.Mesh(gemGeo, mat(gemCols[parseInt(data.id.split('_')[1]) % 4], 0.3));
+  g.position.set(data.x, data.y, data.z);
+  scene.add(g);
+  remoteGems.set(data.id, { mesh: g, data });
+}
+function removeGem(id) {
+  const e = remoteGems.get(id);
+  if (e) { scene.remove(e.mesh); remoteGems.delete(id); }
+}
+
+// Bullets (visual)
+const bGeo = new THREE.SphereGeometry(0.13, 5, 5);
+const bMatYellow = new THREE.MeshBasicMaterial({ color: 0xffff44 });
+const bMatRed    = new THREE.MeshBasicMaterial({ color: 0xff8844 });
+function spawnBulletMesh(id, x,y,z, ownerTeam) {
+  const b = new THREE.Mesh(bGeo, ownerTeam === 'red' ? bMatRed : bMatYellow);
+  b.position.set(x, y, z);
+  scene.add(b);
+  remoteBullets.set(id, b);
+}
+
+// ── Player control ────────────────────────────────────────────────────────────
+const keys = {};
+let yaw = 0, pitch = 0;
+let velY = 0, onGround = false;
+const WORLD_SZ = 55;
+
+// Platforms collision list (filled when world built)
+const collidables = [];
+
+document.addEventListener('keydown', e => { keys[e.code] = true; });
+document.addEventListener('keyup',   e => { keys[e.code] = false; });
+
+document.addEventListener('mousemove', e => {
+  if (!gameActive || !document.pointerLockElement) return;
+  yaw   -= e.movementX * 0.002;
+  pitch -= e.movementY * 0.002;
+  pitch  = Math.max(-1.2, Math.min(0.9, pitch));
+});
+
+document.addEventListener('click', () => {
+  if (!gameActive) return;
+  if (!document.pointerLockElement) { renderer.domElement.requestPointerLock(); return; }
+  if (!isDead) shootBullet();
+});
+
+document.addEventListener('keydown', e => {
+  if (!gameActive) return;
+  if (e.code === 'KeyE' && document.pointerLockElement && !isDead) placeBlock();
+  if (e.code === 'KeyQ') cycleColor();
+  if (e.code === 'Tab') { e.preventDefault(); toggleScoreboard(true); }
+});
+document.addEventListener('keyup', e => {
+  if (e.code === 'Tab') toggleScoreboard(false);
+});
+
+// ── Shooting ──────────────────────────────────────────────────────────────────
+let lastShotTime = 0;
+const localBullets = [];
+
+function shootBullet() {
+  const now = Date.now();
+  if (now - lastShotTime < 200) return;
+  lastShotTime = now;
+
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+
+  const bx = camera.position.x + dir.x;
+  const by = camera.position.y + dir.y;
+  const bz = camera.position.z + dir.z;
+
+  // Local visual bullet
+  const bm = new THREE.Mesh(bGeo, myTeam === 'red' ? bMatRed : bMatYellow);
+  bm.position.set(bx, by, bz);
+  scene.add(bm);
+  const lb = { mesh: bm, vel: dir.clone().multiplyScalar(1.5), life: 80, dir };
+  localBullets.push(lb);
+
+  // Tell server
+  if (ws && ws.readyState === 1) {
+    ws.send(JSON.stringify({ type: 'shoot', x: bx, y: by, z: bz, vx: dir.x*1.5, vy: dir.y*1.5, vz: dir.z*1.5 }));
+  }
+}
+
+function checkBulletHits(bullet) {
+  const allEnemies = [];
+  remotePlayers.forEach((p, id) => { if (p.team !== myTeam && p.alive) allEnemies.push({ ...p, id }); });
+  remoteBots.forEach((b, id) => { if (b.team !== myTeam && b.alive) allEnemies.push({ ...b, id }); });
+
+  for (const e of allEnemies) {
+    const dist = bullet.mesh.position.distanceTo(e.mesh.position.clone().setY(bullet.mesh.position.y));
+    if (dist < 1.1) {
+      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'hit', victimId: e.id }));
+      return true;
+    }
+  }
+  return false;
+}
+
+// ── Block placing ─────────────────────────────────────────────────────────────
+const placeColors = [0xff5252,0x40c4ff,0x69f0ae,0xffff00,0xff6d00,0xea80fc,0xffffff,0x333333];
+let selectedColorIdx = 0;
+
+function cycleColor() {
+  selectedColorIdx = (selectedColorIdx + 1) % placeColors.length;
+  updateColorPicker();
+}
+
+function placeBlock() {
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  const pos = camera.position.clone().addScaledVector(dir, 3);
+  pos.x = Math.round(pos.x); pos.y = Math.max(0.5, Math.round(pos.y)); pos.z = Math.round(pos.z);
+  const b = new THREE.Mesh(new THREE.BoxGeometry(1,1,1), mat(placeColors[selectedColorIdx]));
+  b.position.copy(pos); b.castShadow = b.receiveShadow = true;
+  scene.add(b);
+  collidables.push(b);
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'placeBlock', x: pos.x, y: pos.y, z: pos.z, color: placeColors[selectedColorIdx] }));
+}
+
+// ── Collision ─────────────────────────────────────────────────────────────────
+function getFloorY(pos) {
+  let best = 0;
+  for (const obj of collidables) {
+    const b = new THREE.Box3().setFromObject(obj);
+    if (pos.x > b.min.x - 0.35 && pos.x < b.max.x + 0.35 &&
+        pos.z > b.min.z - 0.35 && pos.z < b.max.z + 0.35) {
+      if (pos.y >= b.max.y - 0.1 && pos.y <= b.max.y + 1.8) best = Math.max(best, b.max.y);
+    }
+  }
+  return best;
+}
+
+// ── Gem proximity ─────────────────────────────────────────────────────────────
+function checkGems() {
+  remoteGems.forEach((entry, id) => {
+    const dist = camera.position.distanceTo(entry.mesh.position);
+    if (dist < 1.8) {
+      scene.remove(entry.mesh);
+      remoteGems.delete(id);
+      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'gemCollect', gemId: id }));
+    }
+  });
+}
+
+// ── HUD helpers ───────────────────────────────────────────────────────────────
+const flashEl = document.getElementById('flash');
+function flash(txt, col='#fff') {
+  flashEl.textContent = txt; flashEl.style.color = col; flashEl.style.opacity = '1';
+  setTimeout(() => { flashEl.style.opacity = '0'; }, 1800);
+}
+
+function addKillFeed(txt, isRed) {
+  const d = document.createElement('div');
+  d.className = 'kf-msg' + (isRed ? '' : ' blue-kill');
+  d.textContent = txt;
+  document.getElementById('kill-feed').prepend(d);
+  setTimeout(() => d.remove(), 4200);
+}
+
+function updateHealthBar() {
+  const pct = Math.max(0, myHp) / 100;
+  document.getElementById('health-fill').style.width = (pct*100) + '%';
+  document.getElementById('health-fill').style.background =
+    pct > 0.5 ? 'linear-gradient(90deg,#43e97b,#38f9d7)'
+    : pct > 0.25 ? 'linear-gradient(90deg,#f9ca24,#f0932b)'
+    : 'linear-gradient(90deg,#eb4d4b,#ff7675)';
+}
+
+function fmtTime(s) { return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`; }
+
+function updateColorPicker() {
+  document.querySelectorAll('.bp-swatch').forEach((el, i) => {
+    el.classList.toggle('active', i === selectedColorIdx);
+  });
+}
+
+function buildColorPicker() {
+  const sw = document.getElementById('bp-swatches');
+  placeColors.forEach((c, i) => {
+    const d = document.createElement('div');
+    d.className = 'bp-swatch' + (i === 0 ? ' active' : '');
+    d.style.background = '#' + c.toString(16).padStart(6,'0');
+    d.addEventListener('click', () => { selectedColorIdx = i; updateColorPicker(); });
+    sw.appendChild(d);
+  });
+}
+
+// ── Scoreboard ────────────────────────────────────────────────────────────────
+function toggleScoreboard(show) {
+  document.getElementById('scoreboard').style.display = show ? 'block' : 'none';
+  if (!show) return;
+  let players = [];
+
+  if (offlineMode && offlineRunning) {
+    players = getOfflineScoreboard();
+  } else {
+    remotePlayers.forEach((p, id) => players.push({ ...p, id, isBot: false }));
+    remoteBots.forEach((b, id) => players.push({ ...b, id, isBot: true }));
+    players.push({ id: myId, name: playerName, team: myTeam, hp: myHp, kills: myKills, score: myScore, isBot: false, isSelf: true });
+  }
+
+  const killsForTeam = (offlineMode && offlineRunning) ? offlineKills : gameScores;
+
+  let html = '';
+  ['red','blue'].forEach(team => {
+    const tp = players.filter(p => p.team === team).sort((a,b) => (b.kills||0)-(a.kills||0));
+    if (!tp.length) return;
+    html += `<div class="sb-team-section"><div class="sb-team-header ${team}">${team === 'red' ? '🔴 RED TEAM' : '🔵 BLUE TEAM'} — ${killsForTeam[team]||0} / 50 kills</div>`;
+    tp.forEach(p => {
+      html += `<div class="sb-row">
+        <span class="sb-name">${p.isSelf ? '★ ' : ''}${p.name || 'Bot'}${p.isBot ? `<span class="sb-bot">BOT</span>` : ''}</span>
+        <span class="sb-stat">${p.kills||0}K</span>
+        <span class="sb-stat">${p.deaths||0}D</span>
+        <span class="sb-stat gold">${p.score||0}</span>
+      </div>`;
+    });
+    html += '</div>';
+  });
+  document.getElementById('sb-content').innerHTML = html;
+}
+
+// ── Minimap ───────────────────────────────────────────────────────────────────
+const mmCtx = document.getElementById('mm-canvas').getContext('2d');
+function drawMinimap() {
+  const W = 110, scale = W / 130;
+  mmCtx.clearRect(0,0,W,W);
+  mmCtx.fillStyle = 'rgba(0,0,0,0.6)'; mmCtx.fillRect(0,0,W,W);
+
+  const cx = W/2 + camera.position.x * scale;
+  const cy = W/2 + camera.position.z * scale;
+
+  // Bases
+  mmCtx.fillStyle = 'rgba(255,50,50,0.3)'; mmCtx.fillRect(0, W/2-18, 18, 36);
+  mmCtx.fillStyle = 'rgba(50,100,255,0.3)'; mmCtx.fillRect(W-18, W/2-18, 18, 36);
+
+  // Remote players
+  remotePlayers.forEach((p) => {
+    const ex = W/2 + p.mesh.position.x * scale;
+    const ez = W/2 + p.mesh.position.z * scale;
+    mmCtx.fillStyle = p.team === 'red' ? '#ff4444' : '#4488ff';
+    mmCtx.fillRect(ex-3, ez-3, 6, 6);
+  });
+
+  // Bots (online)
+  remoteBots.forEach((b) => {
+    const ex = W/2 + b.mesh.position.x * scale;
+    const ez = W/2 + b.mesh.position.z * scale;
+    mmCtx.fillStyle = b.team === 'red' ? '#ff8888' : '#88aaff';
+    mmCtx.fillRect(ex-2, ez-2, 5, 5);
+  });
+
+  // Offline bots
+  if (offlineMode) {
+    offlineBots.forEach((b) => {
+      if (!b.alive) return;
+      const ex = W/2 + b.mesh.position.x * scale;
+      const ez = W/2 + b.mesh.position.z * scale;
+      mmCtx.fillStyle = b.team === 'red' ? '#ff5555' : '#5599ff';
+      mmCtx.fillRect(ex-2, ez-2, 5, 5);
+    });
+  }
+
+  // Gems
+  remoteGems.forEach((g) => {
+    const gx = W/2 + g.mesh.position.x * scale;
+    const gz = W/2 + g.mesh.position.z * scale;
+    mmCtx.fillStyle = '#ffd700'; mmCtx.beginPath(); mmCtx.arc(gx, gz, 2, 0, Math.PI*2); mmCtx.fill();
+  });
+
+  // Self
+  mmCtx.fillStyle = '#ffffff';
+  mmCtx.beginPath(); mmCtx.arc(cx, cy, 4, 0, Math.PI*2); mmCtx.fill();
+
+  // Direction indicator
+  mmCtx.strokeStyle = '#fff'; mmCtx.lineWidth = 1.5; mmCtx.beginPath();
+  mmCtx.moveTo(cx, cy);
+  mmCtx.lineTo(cx - Math.sin(yaw)*8, cy - Math.cos(yaw)*8);
+  mmCtx.stroke();
+}
+
+// ── WebSocket ─────────────────────────────────────────────────────────────────
+function connectWS() {
+  // If opened directly as a file (no server), go straight to offline mode
+  if (location.protocol === 'file:' || !location.host) {
+    tryOfflineMode();
+    return;
+  }
+
+  const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
+  const url = `${protocol}://${location.host}`;
+  try {
+    ws = new WebSocket(url);
+  } catch (e) {
+    tryOfflineMode();
+    return;
+  }
+
+  // Safety: if connection doesn't open within 4s, fall back to offline
+  const connectTimeout = setTimeout(() => {
+    if (!ws || ws.readyState !== 1) {
+      try { ws.close(); } catch(e) {}
+      tryOfflineMode();
+    }
+  }, 4000);
+
+  ws.onopen = () => {
+    clearTimeout(connectTimeout);
+    offlineMode = false;
+    document.getElementById('sv-state').textContent = 'online ✓';
+    document.getElementById('sv-state').style.color = '#69f0ae';
+    document.getElementById('play-btn').disabled = false;
+    document.getElementById('offline-badge').style.display = 'none';
+  };
+
+  ws.onclose = () => {
+    document.getElementById('sv-state').textContent = 'offline';
+    document.getElementById('sv-state').style.color = '#ff6b6b';
+    if (!offlineMode) tryOfflineMode();
+  };
+
+  ws.onerror = () => {
+    document.getElementById('sv-state').textContent = 'offline';
+    tryOfflineMode();
+  };
+
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    handleServerMsg(msg);
+  };
+}
+
+function tryOfflineMode() {
+  offlineMode = true;
+  document.getElementById('play-btn').disabled = false;
+  document.getElementById('play-btn').textContent = '▶ PLAY OFFLINE (vs BOTS)';
+  document.getElementById('sv-state').textContent = 'offline — playing vs bots';
+  document.getElementById('sv-state').style.color = '#ffab40';
+  document.getElementById('offline-badge').style.display = 'block';
+}
+
+function handleServerMsg(msg) {
+  switch (msg.type) {
+
+    case 'joinedRoom': {
+      myId = msg.playerId;
+      myTeam = msg.team;
+      document.getElementById('my-team-badge').textContent = `TEAM ${myTeam.toUpperCase()}`;
+      document.getElementById('my-team-badge').style.color = TEAM_COL[myTeam] === 0xff3333 ? 'var(--red)' : 'var(--blue)';
+
+      // Spawn remote players already in room
+      (msg.players || []).forEach(p => { if (p.id !== myId) spawnRemotePlayer(p); });
+      // Gems
+      (msg.gems || []).forEach(g => spawnGem(g));
+      // Teleport to spawn
+      if (msg.spawn) { camera.position.set(msg.spawn.x, 2, msg.spawn.z); }
+
+      // Show waiting room UI
+      document.getElementById('waiting-room').style.display = 'block';
+      document.getElementById('play-btn').style.display = 'none';
+      break;
+    }
+
+    case 'autofill': {
+      // Update the waiting room slot display and autofill countdown bar
+      const totalSlots = msg.total;
+      const humanCount = msg.humans;
+      const secsLeft   = msg.secondsLeft;
+
+      const slotsEl = document.getElementById('wr-slots');
+      slotsEl.innerHTML = '';
+
+      // Build per-team slot visuals
+      const perTeam = totalSlots / 2;
+      ['🔴','🔵'].forEach((icon, ti) => {
+        for (let s = 0; s < perTeam; s++) {
+          const div = document.createElement('div');
+          // Rough assignment: first perTeam humans go to red, rest to blue
+          const globalIdx = ti * perTeam + s;
+          const isFilled = globalIdx < humanCount;
+          div.className = `wr-slot ${isFilled ? 'filled-human' : 'empty'}`;
+          div.textContent = isFilled ? (globalIdx === 0 ? '★' : icon) : '?';
+          div.title = isFilled ? 'Human player' : 'Waiting…';
+          slotsEl.appendChild(div);
+        }
+      });
+
+      // Autofill bar
+      const pct = (secsLeft / 20) * 100;
+      document.getElementById('autofill-fill').style.width = pct + '%';
+      document.getElementById('autofill-sec').textContent = secsLeft + 's';
+
+      if (secsLeft <= 5) {
+        document.getElementById('autofill-note').textContent = '⚡ Filling with bots now…';
+        document.getElementById('autofill-note').style.color = '#ffab40';
+      } else {
+        document.getElementById('autofill-note').textContent = 'Bots will fill empty slots automatically';
+        document.getElementById('autofill-note').style.color = '';
+      }
+      break;
+    }
+
+    case 'playerJoined': {
+      const p = msg.player;
+      if (p.id !== myId) spawnRemotePlayer(p);
+      flash(`${p.name} joined (${p.team})`, p.team === 'red' ? '#ff6666' : '#6688ff');
+      break;
+    }
+
+    case 'playerLeft': {
+      removeRemotePlayer(msg.id);
+      break;
+    }
+
+    case 'countdown': {
+      // Hide waiting room now that we're actually starting
+      document.getElementById('waiting-room').style.display = 'none';
+      document.getElementById('lobby').style.display = 'none';
+      document.getElementById('countdown-overlay').style.display = 'flex';
+      document.getElementById('cd-num').textContent = msg.value;
+      document.getElementById('cd-mode-txt').textContent = `${myMode.toUpperCase()} MATCH`;
+      // Reanimate
+      const el = document.getElementById('cd-num');
+      el.style.animation = 'none'; el.offsetHeight;
+      el.style.animation = 'cdPop 0.4s ease-out';
+      break;
+    }
+
+    case 'gameStart': {
+      document.getElementById('countdown-overlay').style.display = 'none';
+      document.getElementById('hud').style.display = 'block';
+      gameActive = true;
+
+      // Spawn bots
+      (msg.bots || []).forEach(b => {
+        const mesh = makePlayerMesh(b.team);
+        mesh.position.set(b.x, b.y, b.z);
+        const tag = makeNameTag(b.name, b.team);
+        mesh.add(tag);
+        scene.add(mesh);
+        remoteBots.set(b.id, { mesh, hp: 100, maxHp: 100, team: b.team, alive: true, id: b.id, name: b.name });
+      });
+      flash('MATCH STARTED!', '#ffd700');
+      break;
+    }
+
+    case 'tick': {
+      // Update bots
+      (msg.bots || []).forEach(b => {
+        let entry = remoteBots.get(b.id);
+        if (!entry) return;
+        entry.mesh.position.set(b.x, b.y, b.z);
+        entry.mesh.rotation.y = b.yaw || 0;
+        entry.hp = b.hp; entry.alive = b.alive;
+        entry.kills = b.kills; entry.score = b.score;
+        entry.mesh.visible = b.alive;
+        // Update health bar
+        const hb = entry.mesh.children.find(c => c.isMesh && c.material && c.material.color && c.material.color.getHex() === 0x44ff88);
+        if (hb) hb.scale.x = Math.max(0, b.hp / 100);
+      });
+      // Team KILLS — the win metric
+      if (msg.teamKills) {
+        gameScores = msg.teamKills;
+        document.getElementById('red-score').textContent = msg.teamKills.red;
+        document.getElementById('blue-score').textContent = msg.teamKills.blue;
+      }
+      // Stopwatch (counts up)
+      if (msg.elapsed !== undefined) {
+        document.getElementById('timer-txt').textContent = fmtTime(msg.elapsed);
+      }
+      break;
+    }
+
+    case 'playerMoved': {
+      if (msg.id === myId) return;
+      let entry = remotePlayers.get(msg.id);
+      if (!entry) return;
+      entry.mesh.position.set(msg.x, msg.y, msg.z);
+      entry.mesh.rotation.y = msg.yaw || 0;
+      break;
+    }
+
+    case 'bulletFired': {
+      if (msg.ownerId === myId) return; // we already show local bullet
+      const bm = new THREE.Mesh(bGeo, msg.ownerTeam === 'red' ? bMatRed : bMatYellow);
+      bm.position.set(msg.x, msg.y, msg.z);
+      scene.add(bm);
+      const rb = { mesh: bm, vel: new THREE.Vector3(msg.vx, msg.vy, msg.vz), life: 80, id: msg.id };
+      remoteBullets.set(msg.id, rb);
+      break;
+    }
+
+    case 'botBulletSpawn': {
+      const bl = msg.bullet;
+      const bm = new THREE.Mesh(bGeo, bl.ownerTeam === 'red' ? bMatRed : bMatYellow);
+      bm.position.set(bl.x, bl.y, bl.z);
+      scene.add(bm);
+      remoteBullets.set(bl.id, { mesh: bm, vel: new THREE.Vector3(bl.vx, 0, bl.vz), life: bl.life, id: bl.id });
+      break;
+    }
+
+    case 'bulletsExpired': {
+      (msg.ids || []).forEach(id => {
+        const b = remoteBullets.get(id);
+        if (b) { scene.remove(b.mesh); remoteBullets.delete(id); }
+      });
+      break;
+    }
+
+    case 'playerKilled': {
+      const isEnemy = msg.victimTeam !== myTeam;
+      addKillFeed(`${msg.killerName || '?'} ⚔ killed ${msg.victimId === myId ? 'YOU' : '?'}`, isEnemy);
+      if (msg.victimId !== myId) {
+        const e = remotePlayers.get(msg.victimId);
+        if (e) { e.alive = false; e.mesh.visible = false; }
+      }
+      break;
+    }
+
+    case 'playerHit': {
+      if (msg.victimId === myId) {
+        myHp = msg.hp; updateHealthBar();
+      } else {
+        const e = remotePlayers.get(msg.victimId);
+        if (e) { e.hp = msg.hp; if (e.hbFill) e.hbFill.scale.x = msg.hp/100; }
+      }
+      break;
+    }
+
+    case 'youDied': {
+      isDead = true; myHp = 0; updateHealthBar();
+      const rs = document.getElementById('respawn-screen');
+      rs.style.display = 'flex'; document.getElementById('respawn-timer').textContent = msg.respawnIn || 5;
+      let rt = msg.respawnIn || 5;
+      const int = setInterval(() => {
+        rt--;
+        document.getElementById('respawn-timer').textContent = rt;
+        if (rt <= 0) { clearInterval(int); rs.style.display = 'none'; }
+      }, 1000);
+      addKillFeed(`You were killed by ${msg.killerName}`, false);
+      break;
+    }
+
+    case 'respawn': {
+      isDead = false; myHp = 100; updateHealthBar();
+      camera.position.set(msg.x, 2, msg.z);
+      flash('RESPAWNED', '#69f0ae');
+      break;
+    }
+
+    case 'gemCollected': {
+      removeGem(msg.gemId);
+      if (msg.by === myId) {
+        myScore += msg.value;
+        flash(`+${msg.value} GEM!`, '#ffd700');
+      }
+      break;
+    }
+
+    case 'gemRespawn': {
+      spawnGem(msg.gem);
+      break;
+    }
+
+    case 'blockPlaced': {
+      if (msg.by === myId) return;
+      const b = new THREE.Mesh(new THREE.BoxGeometry(1,1,1), mat(msg.color || 0xff5252));
+      b.position.set(msg.x, msg.y, msg.z); b.castShadow = b.receiveShadow = true;
+      scene.add(b); collidables.push(b);
+      break;
+    }
+
+    case 'gameEnd': {
+      const go = document.getElementById('gameover');
+      go.style.display = 'flex';
+      document.getElementById('go-title').textContent = msg.winner === myTeam ? '🏆 VICTORY!' : '💀 DEFEAT';
+      document.getElementById('go-title').style.color = msg.winner === 'red' ? 'var(--red)' : 'var(--blue)';
+      document.getElementById('go-red').textContent = msg.scores.red;
+      document.getElementById('go-blue').textContent = msg.scores.blue;
+      gameActive = false;
+      break;
+    }
+
+    case 'lobbyReset': {
+      document.getElementById('gameover').style.display = 'none';
+      gameActive = false;
+      remoteBots.forEach((b) => scene.remove(b.mesh)); remoteBots.clear();
+      break;
+    }
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// OFFLINE TEAM BATTLE — full red-vs-blue game with local bots, first to 50 kills
+// Runs entirely in-browser, no server needed.
+// ══════════════════════════════════════════════════════════════════════════════
+const KILL_TARGET = 50;
+let offlineBots = [];          // { mesh, id, name, team, hp, alive, ... }
+let offlineBullets = [];       // bot bullets in offline mode
+let offlineKills = { red: 0, blue: 0 };
+let offlineStartTime = 0;
+let offlineRunning = false;
+let myDeadUntil = 0;           // timestamp when player can respawn
+
+const OFF_SPAWN = { red: { x: -30, z: 0 }, blue: { x: 30, z: 0 } };
+
+function offSpawnPos(team) {
+  const b = OFF_SPAWN[team];
+  return { x: b.x + (Math.random()-0.5)*8, z: b.z + (Math.random()-0.5)*8 };
+}
+
+function startOfflinePvE() {
+  // Determine team sizes from selected mode (default 5v5)
+  let perTeam = 5;
+  if (selectedMode && selectedMode.includes('v')) perTeam = parseInt(selectedMode.split('v')[0]) || 5;
+  if (selectedMode === 'pve') perTeam = 5;
+
+  myTeam = 'blue';
+  myId = 'offline_player';
+  myHp = 100; myKills = 0; isDead = false;
+  offlineKills = { red: 0, blue: 0 };
+  offlineBots = [];
+  offlineBullets = [];
+  offlineRunning = true;
+  offlineStartTime = Date.now();
+
+  document.getElementById('my-team-badge').textContent = 'TEAM BLUE';
+  document.getElementById('my-team-badge').style.color = 'var(--blue)';
+  document.getElementById('hud').style.display = 'block';
+  document.getElementById('red-score').textContent = '0';
+  document.getElementById('blue-score').textContent = '0';
+  gameActive = true;
+
+  // Spawn player at blue base
+  const sp = offSpawnPos('blue');
+  camera.position.set(sp.x, 2, sp.z);
+  yaw = Math.PI; // face toward centre (-X is enemy side... blue is +X so face -X)
+  yaw = -Math.PI / 2;
+
+  // Spawn bots — red team (enemies) and blue teammates (perTeam-1 since player is blue)
+  for (let i = 0; i < perTeam; i++)     spawnOfflineBot('red', i);
+  for (let i = 0; i < perTeam - 1; i++) spawnOfflineBot('blue', i);
+
+  flash('FIRST TO 50 KILLS WINS!', '#ffd700');
+}
+
+function spawnOfflineBot(team, idx) {
+  const names = ['Alpha','Bravo','Charlie','Delta','Echo','Foxtrot','Golf'];
+  const sp = offSpawnPos(team);
+  const mesh = makePlayerMesh(team);
+  mesh.position.set(sp.x, 0, sp.z);
+  const tag = makeNameTag((team === 'red' ? 'R-' : 'B-') + names[idx % 7], team);
+  mesh.add(tag);
+  scene.add(mesh);
+
+  offlineBots.push({
+    mesh, id: `off_${team}_${idx}`, name: (team==='red'?'R-':'B-')+names[idx%7],
+    team, hp: 100, maxHp: 100, alive: true,
+    kills: 0, deaths: 0, score: 0,
+    state: 'roam', target: null, shootCD: 0, moveTimer: 0,
+    roamX: sp.x, roamZ: sp.z, respawnAt: 0,
+    lastX: sp.x, lastZ: sp.z, stuck: 0,
+  });
+}
+
+function offlineTargets(bot) {
+  // All living enemies of this bot (player counts as blue)
+  const list = [];
+  offlineBots.forEach(o => { if (o.team !== bot.team && o.alive) list.push({ x:o.mesh.position.x, z:o.mesh.position.z, ref:o, isPlayer:false }); });
+  if (bot.team !== myTeam && !isDead) list.push({ x:camera.position.x, z:camera.position.z, ref:'player', isPlayer:true });
+  return list;
+}
+
+function tickOfflineBot(bot) {
+  if (!bot.alive) {
+    if (Date.now() >= bot.respawnAt) {
+      const sp = offSpawnPos(bot.team);
+      bot.mesh.position.set(sp.x, 0, sp.z);
+      bot.hp = bot.maxHp; bot.alive = true; bot.mesh.visible = true;
+    }
+    return;
+  }
+
+  const enemies = offlineTargets(bot);
+  let nearest = null, nd = 1e9;
+  for (const e of enemies) {
+    const d = Math.hypot(bot.mesh.position.x - e.x, bot.mesh.position.z - e.z);
+    if (d < nd) { nd = d; nearest = e; }
+  }
+
+  const SP = 0.16, ENGAGE = 22, SHOOT = 16, FLEE = 25;
+  let mx = bot.mesh.position.x, mz = bot.mesh.position.z;
+
+  if (bot.hp < FLEE) {
+    const base = OFF_SPAWN[bot.team];
+    const dx = base.x - mx, dz = base.z - mz, d = Math.hypot(dx,dz) || 1;
+    mx += (dx/d)*SP*1.2; mz += (dz/d)*SP*1.2;
+  } else if (nearest && nd < ENGAGE) {
+    const dx = nearest.x - mx, dz = nearest.z - mz, d = Math.hypot(dx,dz) || 1;
+    if (nd > SHOOT) { mx += (dx/d)*SP; mz += (dz/d)*SP; }
+    else { // strafe
+      mx += (-dz/d)*SP*0.6; mz += (dx/d)*SP*0.6;
+    }
+    bot.mesh.rotation.y = -Math.atan2(dx, dz);
+    // shoot
+    bot.shootCD--;
+    if (bot.shootCD <= 0 && nd < SHOOT) {
+      fireOfflineBotBullet(bot, nearest);
+      bot.shootCD = 16 + Math.floor(Math.random()*14);
+    }
+  } else {
+    // roam toward enemy side
+    bot.moveTimer--;
+    if (bot.moveTimer <= 0) {
+      const enemyBase = OFF_SPAWN[bot.team === 'red' ? 'blue' : 'red'];
+      bot.roamX = enemyBase.x*0.5 + (Math.random()-0.5)*30;
+      bot.roamZ = (Math.random()-0.5)*30;
+      bot.moveTimer = 50 + Math.floor(Math.random()*60);
+    }
+    const dx = bot.roamX - mx, dz = bot.roamZ - mz, d = Math.hypot(dx,dz) || 1;
+    mx += (dx/d)*SP*0.7; mz += (dz/d)*SP*0.7;
+    bot.mesh.rotation.y = -Math.atan2(dx, dz);
+  }
+
+  // stuck detection
+  if (Math.abs(mx-bot.lastX) < 0.005 && Math.abs(mz-bot.lastZ) < 0.005) {
+    bot.stuck++;
+    if (bot.stuck > 30) { mx += (Math.random()-0.5)*4; mz += (Math.random()-0.5)*4; bot.stuck = 0; }
+  } else bot.stuck = 0;
+  bot.lastX = mx; bot.lastZ = mz;
+
+  // clamp
+  mx = Math.max(-55, Math.min(55, mx));
+  mz = Math.max(-55, Math.min(55, mz));
+  bot.mesh.position.x = mx; bot.mesh.position.z = mz;
+
+  // walking bob
+  const t = Date.now()*0.005;
+  if (bot.mesh.children[2]) bot.mesh.children[2].position.y = 0.5 + Math.sin(t*5)*0.12;
+  if (bot.mesh.children[3]) bot.mesh.children[3].position.y = 0.5 - Math.sin(t*5)*0.12;
+}
+
+function fireOfflineBotBullet(bot, target) {
+  const dx = target.x - bot.mesh.position.x;
+  const dz = target.z - bot.mesh.position.z;
+  const d = Math.hypot(dx, dz) || 1;
+  const m = new THREE.Mesh(bGeo, bot.team === 'red' ? bMatRed : bMatYellow);
+  m.position.set(bot.mesh.position.x, 1.8, bot.mesh.position.z);
+  scene.add(m);
+  offlineBullets.push({
+    mesh: m, vx: (dx/d)*1.6, vz: (dz/d)*1.6, life: 55,
+    ownerTeam: bot.team, ownerRef: bot, targetIsPlayer: target.isPlayer,
+  });
+}
+
+function killOfflineEntity(victim, killerTeam, killerRef) {
+  offlineKills[killerTeam]++;
+  document.getElementById(killerTeam + '-score').textContent = offlineKills[killerTeam];
+  if (killerRef && killerRef.kills !== undefined) killerRef.kills++;
+
+  const kName = killerRef === 'player' ? playerName : (killerRef ? killerRef.name : '?');
+  if (victim === 'player') {
+    addKillFeed(`${kName} ⚔ killed YOU`, killerTeam === 'red');
+  } else {
+    victim.alive = false; victim.mesh.visible = false;
+    victim.deaths++;
+    victim.respawnAt = Date.now() + 5000;
+    addKillFeed(`${kName} ⚔ ${victim.name}`, killerTeam === 'red');
+  }
+
+  // Win check
+  if (offlineKills[killerTeam] >= KILL_TARGET) {
+    offlineEndGame(killerTeam);
+  }
+}
+
+function offlineEndGame(winner) {
+  offlineRunning = false;
+  gameActive = false;
+  const go = document.getElementById('gameover');
+  go.style.display = 'flex';
+  document.getElementById('go-title').textContent = winner === myTeam ? '🏆 VICTORY!' : '💀 DEFEAT';
+  document.getElementById('go-title').style.color = winner === 'red' ? 'var(--red)' : 'var(--blue)';
+  document.getElementById('go-red').textContent = offlineKills.red;
+  document.getElementById('go-blue').textContent = offlineKills.blue;
+}
+
+function tickPvE() {
+  if (!offlineRunning) return;
+
+  // Stopwatch
+  const elapsed = Math.floor((Date.now() - offlineStartTime) / 1000);
+  document.getElementById('timer-txt').textContent = fmtTime(elapsed);
+
+  // Handle player respawn
+  if (isDead && Date.now() >= myDeadUntil) {
+    isDead = false; myHp = 100; updateHealthBar();
+    const sp = offSpawnPos('blue');
+    camera.position.set(sp.x, 2, sp.z);
+    document.getElementById('respawn-screen').style.display = 'none';
+    flash('RESPAWNED', '#69f0ae');
+  }
+
+  // Tick all bots
+  offlineBots.forEach(tickOfflineBot);
+
+  // Update bot health bars
+  offlineBots.forEach(b => {
+    const hb = b.mesh.children.find(c => c.isMesh && c.material && c.material.color && c.material.color.getHex() === 0x44ff88);
+    if (hb) hb.scale.x = Math.max(0, b.hp/100);
+  });
+
+  // Move offline bot bullets + collisions
+  for (let i = offlineBullets.length - 1; i >= 0; i--) {
+    const b = offlineBullets[i];
+    b.mesh.position.x += b.vx;
+    b.mesh.position.z += b.vz;
+    b.life--;
+    let hit = false;
+
+    // Hit player?
+    if (b.ownerTeam !== myTeam && !isDead) {
+      const dp = Math.hypot(b.mesh.position.x - camera.position.x, b.mesh.position.z - camera.position.z);
+      if (dp < 1.3) {
+        myHp -= 34; updateHealthBar(); hit = true;
+        if (myHp <= 0) {
+          isDead = true; myHp = 0; updateHealthBar();
+          myDeadUntil = Date.now() + 5000;
+          showOfflineDeath();
+          killOfflineEntity('player', b.ownerTeam, b.ownerRef);
+        }
+      }
+    }
+
+    // Hit an enemy bot of the bullet's owner?
+    if (!hit) {
+      for (const o of offlineBots) {
+        if (!o.alive || o.team === b.ownerTeam) continue;
+        const d = Math.hypot(b.mesh.position.x - o.mesh.position.x, b.mesh.position.z - o.mesh.position.z);
+        if (d < 1.2) {
+          o.hp -= 34; hit = true;
+          if (o.hp <= 0) killOfflineEntity(o, b.ownerTeam, b.ownerRef);
+          break;
+        }
+      }
+    }
+
+    if (hit || b.life <= 0) { scene.remove(b.mesh); offlineBullets.splice(i, 1); }
+  }
+
+  // Player's local bullets vs bots
+  for (let j = localBullets.length - 1; j >= 0; j--) {
+    const bl = localBullets[j];
+    let hit = false;
+    for (const o of offlineBots) {
+      if (!o.alive || o.team === myTeam) continue;
+      const d = bl.mesh.position.distanceTo(o.mesh.position.clone().setY(bl.mesh.position.y));
+      if (d < 1.2) {
+        o.hp -= 34; hit = true;
+        if (o.hp <= 0) {
+          myKills++;
+          killOfflineEntity(o, myTeam, 'player');
+        }
+        break;
+      }
+    }
+    if (hit) { scene.remove(bl.mesh); localBullets.splice(j, 1); }
+  }
+}
+
+function showOfflineDeath() {
+  const rs = document.getElementById('respawn-screen');
+  rs.style.display = 'flex';
+  let rt = 5;
+  document.getElementById('respawn-timer').textContent = rt;
+  const iv = setInterval(() => {
+    rt--;
+    document.getElementById('respawn-timer').textContent = Math.max(0, rt);
+    if (rt <= 0) { clearInterval(iv); }
+  }, 1000);
+}
+
+// Offline scoreboard data hook
+function getOfflineScoreboard() {
+  const players = [{ id: myId, name: playerName, team: myTeam, kills: myKills, deaths: 0, score: myKills*100, isSelf: true }];
+  offlineBots.forEach(b => players.push({ id: b.id, name: b.name, team: b.team, kills: b.kills, deaths: b.deaths, score: b.kills*100, isBot: true }));
+  return players;
+}
+
+// ── Main loop ─────────────────────────────────────────────────────────────────
+const clock = new THREE.Clock();
+let sendTimer = 0;
+
+function loop() {
+  requestAnimationFrame(loop);
+  const dt = clock.getDelta();
+
+  try {
+  if (gameActive && !isDead) {
+    // Movement
+    const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    const spd = keys['ShiftLeft'] ? 0.18 : 0.12;
+
+    if (keys['KeyW']) camera.position.addScaledVector(fwd, spd);
+    if (keys['KeyS']) camera.position.addScaledVector(fwd, -spd);
+    if (keys['KeyA']) camera.position.addScaledVector(right, -spd);
+    if (keys['KeyD']) camera.position.addScaledVector(right, spd);
+
+    // World clamp
+    camera.position.x = Math.max(-WORLD_SZ, Math.min(WORLD_SZ, camera.position.x));
+    camera.position.z = Math.max(-WORLD_SZ, Math.min(WORLD_SZ, camera.position.z));
+
+    // Gravity
+    velY -= 0.018;
+    camera.position.y += velY;
+    const floor = Math.max(1.8, getFloorY(camera.position) + 1.8);
+    if (camera.position.y <= floor) { camera.position.y = floor; onGround = true; velY = 0; }
+    else onGround = false;
+    if (keys['Space'] && onGround) { velY = 0.32; onGround = false; }
+
+    camera.rotation.order = 'YXZ';
+    camera.rotation.y = yaw;
+    camera.rotation.x = pitch;
+
+    // Send position to server
+    sendTimer++;
+    if (sendTimer >= 3 && ws && ws.readyState === 1) {
+      sendTimer = 0;
+      ws.send(JSON.stringify({ type: 'move', x: camera.position.x, y: camera.position.y, z: camera.position.z, yaw, pitch }));
+    }
+
+    checkGems();
+  }
+
+  // Offline team battle ticks independently (runs even while player is dead for respawn)
+  if (offlineMode && offlineRunning) tickPvE();
+
+  // Local bullets
+  for (let i = localBullets.length - 1; i >= 0; i--) {
+    const b = localBullets[i];
+    b.mesh.position.add(b.vel);
+    b.life--;
+    if (b.life <= 0 || (!offlineMode && checkBulletHits(b))) {
+      scene.remove(b.mesh); localBullets.splice(i, 1);
+    }
+  }
+
+  // Remote bullets animate
+  remoteBullets.forEach((b, id) => {
+    if (!b.vel) return;
+    b.mesh.position.add(b.vel);
+    b.life--;
+    if (b.life <= 0) { scene.remove(b.mesh); remoteBullets.delete(id); }
+  });
+
+  // Gem animate
+  remoteGems.forEach(({ mesh }, _, map) => {
+    mesh.rotation.y += 0.03;
+    mesh.position.y = 1.2 + Math.sin(Date.now()*0.002 + mesh.id) * 0.15;
+  });
+
+  // Torch flicker
+  scene.children.forEach(c => {
+    if (c.name && c.name.startsWith('torch_')) {
+      c.material.emissiveIntensity = 0.4 + Math.sin(Date.now()*0.012 + parseInt(c.name.split('_')[1])*1.3) * 0.3;
+    }
+  });
+
+  // Spawn ring pulse
+  const ring = scene.getObjectByName('spawnRing');
+  if (ring) ring.material.opacity = 0.2 + Math.sin(Date.now()*0.003)*0.3;
+
+  drawMinimap();
+  } catch (err) {
+    console.error('Loop error (non-fatal):', err);
+  }
+
+  // ALWAYS render — even if game logic above threw, so screen never goes black
+  renderer.render(scene, camera);
+}
+
+// ── Lobby logic ───────────────────────────────────────────────────────────────
+let selectedMode = '5v5';
+
+document.querySelectorAll('.mode-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('selected'));
+    btn.classList.add('selected');
+    selectedMode = btn.dataset.mode;
+    myMode = selectedMode;
+    const n = selectedMode === 'pve' ? 1 : parseInt(selectedMode.split('v')[0]);
+    document.getElementById('red-slots').textContent = `0 / ${n}`;
+    document.getElementById('blue-slots').textContent = selectedMode === 'pve' ? 'BOTS' : `0 / ${n}`;
+  });
+});
+// Default select 5v5
+document.querySelector('[data-mode="5v5"]').click();
+
+document.getElementById('play-btn').addEventListener('click', () => {
+  playerName = document.getElementById('name-input').value.trim() || 'Player';
+  renderer.domElement.requestPointerLock();
+
+  if (offlineMode || selectedMode === 'pve') {
+    myMode = 'pve';
+    document.getElementById('lobby').style.display = 'none';
+    startOfflinePvE();
+  } else {
+    if (ws && ws.readyState === 1) {
+      // Keep lobby visible — joinedRoom handler will swap to waiting room UI
+      ws.send(JSON.stringify({ type: 'joinLobby', name: playerName, mode: selectedMode }));
+    } else {
+      tryOfflineMode();
+      startOfflinePvE();
+    }
+  }
+});
+
+// ── Init — called only after age verification passes ──────────────────────────
+function initGame() {
+  buildWorld();
+  buildColorPicker();
+  connectWS();
+  loop();
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// loop() is called by initGame() after age gate clears
+</script>
+</body>
+</html>
